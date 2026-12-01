@@ -240,6 +240,7 @@ async function openSidebar(sidebar) {
       }
 
       detachedSidebar = { popup, pinning, chat, layoutActions };
+      pinning.applyPins(getSidebarPins());
       element.before(canvasInset);
       sidebar.expand();
       element.classList.add("sidebar-window-detached");
@@ -601,8 +602,6 @@ function createSidebarPinning(sidebar, tabs, popup) {
     if (columns.has(sidebar.tabGroups.primary) && browsingTab) sidebar.changeTab(browsingTab, "primary");
     setLocked(locked);
   }
-
-  applyPins(getSidebarPins());
 
   menu.addEventListener("wheel", scrollWheelHorizontally, { passive: false });
   const resizeObserver = new ResizeObserver(updateWidths);

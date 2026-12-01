@@ -1,10 +1,13 @@
 const CHAT_CONTROL_IDS = new Set(["chat-message", "chat-controls", "message-modes"]);
 const CORE_CHAT_CHILDREN = "#chat-message, #chat-controls, .overflow, .jump-to-bottom";
+const managedComposers = new WeakSet();
 
 export function supportDetachedChat(popup, { showCompactChat, isChatVisible }) {
   const chat = ui.chat;
   const notifications = document.getElementById("chat-notifications");
   notifications.classList.toggle("sidebar-window-chat-hidden", !showCompactChat);
+  const composer = document.getElementById("chat-message") ?? chat.popout?.element?.querySelector("#chat-message");
+  serializeComposerActivation(composer);
 
   // The compact panel shares the live composer with the sidebar and the native Chat popout.
   const restoreNotifications = overrideMethod(Object.getPrototypeOf(chat), "_shouldShowNotifications", original =>
@@ -57,6 +60,40 @@ export function supportDetachedChat(popup, { showCompactChat, isChatVisible }) {
       }
     }
   };
+}
+
+function serializeComposerActivation(composer) {
+  if (!composer?.matches("prose-mirror") || typeof composer._activateListeners !== "function" ||
+    managedComposers.has(composer)) return;
+  managedComposers.add(composer);
+
+  let starting;
+  let needsReconnect = false;
+
+  function reconnectIfNeeded() {
+    if (!needsReconnect || !composer.isConnected) return false;
+    needsReconnect = false;
+    composer.parentElement.insertBefore(composer, composer.nextSibling);
+    return true;
+  }
+
+  composer.addEventListener("open", () => {
+    const connection = starting;
+    starting = undefined;
+    if (!connection?.aborted) return;
+
+    // Let the original editor finish, then use its disconnect lifecycle to dispose of it.
+    needsReconnect = true;
+    queueMicrotask(reconnectIfNeeded);
+  });
+  overrideMethod(composer, "_activateListeners", original => function () {
+    const { abortSignal } = this;
+    queueMicrotask(() => {
+      if (abortSignal.aborted || starting || reconnectIfNeeded()) return;
+      starting = abortSignal;
+      original.call(this);
+    });
+  });
 }
 
 function moveChatAddons(input, source, notifications) {
